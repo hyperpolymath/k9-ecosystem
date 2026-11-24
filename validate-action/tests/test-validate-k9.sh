@@ -491,4 +491,75 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
 fi
 grep -q "must include a 'signature'" "$CASE_DIR/out.log"
 
+run_case pedigree-trust-before-policy-opener
+cat > "$CASE_DIR/before.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = 'Kennel, trust_level = 'Hunt }, policy = { trust_level = 'Kennel },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a pedigree trust_level before a same-line policy opener is not a policy level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case other-policy-dotted
+cat > "$CASE_DIR/other.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = 'Kennel, other_policy.trust_level = 'Hunt },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'other_policy.trust_level is not policy.trust_level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case quoted-level-with-comma
+cat > "$CASE_DIR/comma.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = "Yard, pending" },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'expected "Yard, pending" to be read whole and rejected' >&2
+    exit 1
+fi
+grep -qi 'invalid' "$CASE_DIR/out.log"
+
+run_case let-binding-after-let
+cat > "$CASE_DIR/lets.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+let other = 0 in let leash = import "../leash.ncl" in {
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = 'Yard },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a let-bound leash import after an earlier let is not a level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case dotted-schema-application
+cat > "$CASE_DIR/dotted.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+let schemas = import "../schemas.ncl" in
+{
+  magic_number = "K9!",
+  name = "x", version = "1", leash = 'Kennel,
+} | schemas.v1.K9Pedigree
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a doubly qualified K9Pedigree application is a pedigree' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
 echo 'K9 validator regression tests passed'

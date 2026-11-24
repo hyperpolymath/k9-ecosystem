@@ -269,6 +269,12 @@ record_security_level() {
     seen_level_lines+=("$2")
 }
 
+# Print the number of `{` minus the number of `}` in $1 (already quote-masked).
+brace_balance() {
+    local s="$1" o="${1//\{/}" c="${1//\}/}"
+    echo $(( (${#s} - ${#o}) - (${#s} - ${#c}) ))
+}
+
 normalise_level() {
     local raw="$1"
     # Remove surrounding quotes, tick prefix ('Kennel -> Kennel), whitespace
@@ -401,6 +407,7 @@ validate_k9() {
         # earlier on the same line (`pedigree = { ..., policy = {`) must not
         # keep the policy open after its own `}` and turn a later
         # pedigree-level trust_level into a policy level.
+        local policy_carried="$in_policy" policy_depth_at_start=$policy_depth
         local policy_open_at=-1
         if [[ "$in_policy" == "false" ]] \
            && [[ "$masked" =~ (^|[[:space:]\{,])policy[[:space:]]*=[[:space:]]*\{ ]]; then
@@ -418,7 +425,7 @@ validate_k9() {
         if [[ "$masked" =~ ^[[:space:]]*(let[[:space:]]+)?[A-Za-z_]*pedigree[[:space:]]*= ]] \
            || [[ "$masked" =~ (K9Pedigree|pedigree_schema)[[:space:]]*\{ ]] \
            || [[ "$masked" =~ (K9Pedigree|pedigree_schema)[[:space:]]*\& ]] \
-           || [[ "$masked" =~ [\&\|][[:space:]]*([A-Za-z_][A-Za-z0-9_]*\.)?(K9Pedigree|pedigree_schema) ]]; then
+           || [[ "$masked" =~ [\&\|][[:space:]]*([A-Za-z_][A-Za-z0-9_]*\.)*(K9Pedigree|pedigree_schema) ]]; then
             has_pedigree=true
         fi
 
@@ -449,18 +456,29 @@ validate_k9() {
         # `description = "leash = Hunt"` is not a field; each value is then
         # read from the same offset in the original line (masking keeps
         # every character in place), so a quoted placeholder still works.
-        local scan_m="$masked" scan_o="$line" level_key key_prefix key_end
-        if [[ "$scan_m" =~ ^([[:space:]]*let[[:space:]]+(leash|security_level)[[:space:]]*=) ]]; then
-            scan_m="${scan_m:${#BASH_REMATCH[1]}}"
-            scan_o="${scan_o:${#BASH_REMATCH[1]}}"
+        # A quoted value is read through its closing quote, so the comma in
+        # `leash = "Yard, pending"` stays in the value and fails validation
+        # instead of cutting it to a valid `Yard`. A ' quotes only in the
+        # plain dialect: in Nickel it starts an enum tag ('Yard).
+        local sq="'" value_re
+        value_re="^[[:space:]]*([\"${sq}]?\{\{[^\}]*\}\}[\"${sq}]?|\"[^\"]*\"|[^,\}#]+)"
+        if [[ "$dialect" == "plain" ]]; then
+            value_re="^[[:space:]]*([\"${sq}]?\{\{[^\}]*\}\}[\"${sq}]?|\"[^\"]*\"|${sq}[^${sq}]*${sq}|[^,\}#]+)"
         fi
+        local scan_m="$masked" scan_o="$line" scan_done="" level_key key_prefix key_end
         while [[ "$scan_m" =~ (^|[[:space:]\{,])(leash|security_level)[[:space:]]*[=:] ]]; do
             level_key="${BASH_REMATCH[0]}"
             key_prefix="${scan_m%%"$level_key"*}"
             key_end=$(( ${#key_prefix} + ${#level_key} ))
+            scan_done="${scan_done}${scan_m:0:key_end}"
             scan_m="${scan_m:key_end}"
             scan_o="${scan_o:key_end}"
-            if [[ "$scan_o" =~ ^[[:space:]]*([\"\']?\{\{[^\}]*\}\}[\"\']?|[^,\}\#]+) ]]; then
+            # `let leash = import "../leash.ncl" in` binds a module, not a
+            # level, wherever the binding sits on the line.
+            if [[ "$scan_done" =~ (^|[^A-Za-z0-9_])let[[:space:]]+(leash|security_level)[[:space:]]*=$ ]]; then
+                continue
+            fi
+            if [[ "$scan_o" =~ $value_re ]]; then
                 has_security_level=true
                 has_primary_security_level=true
                 security_level_value="$(normalise_level "${level_key}${BASH_REMATCH[0]}")"
@@ -488,10 +506,26 @@ validate_k9() {
             tscan_done="${tscan_done}${tscan_m:0:tl_end}"
             tscan_m="${tscan_m:tl_end}"
             tscan_o="${tscan_o:tl_end}"
-            if [[ "$in_policy" == "true" ]] \
-               || [[ "$tl_before" =~ policy[[:space:]]*\.[[:space:]]*$ ]] \
+            # Policy scope is decided at this key's position, not for the
+            # whole line: a pedigree-level trust_level written before a
+            # same-line `policy = {` opener, or after the policy's closing
+            # brace, is descriptive metadata.
+            local tl_in_policy=false tl_span=""
+            if [[ "$policy_carried" == "true" ]]; then
+                tl_span="$tl_before"
+                if (( policy_depth_at_start + $(brace_balance "$tl_span") > 0 )); then
+                    tl_in_policy=true
+                fi
+            elif (( policy_open_at >= 0 && ${#tl_before} > policy_open_at )); then
+                tl_span="${tl_before:policy_open_at}"
+                if (( $(brace_balance "$tl_span") > 0 )); then
+                    tl_in_policy=true
+                fi
+            fi
+            if [[ "$tl_in_policy" == "true" ]] \
+               || [[ "$tl_before" =~ (^|[^A-Za-z0-9_])policy[[:space:]]*\.[[:space:]]*$ ]] \
                || [[ "$tl_before" =~ (^|[[:space:]\{,])policy[[:space:]]*=[[:space:]]*\{[^\}]*$ ]]; then
-                if [[ "$tscan_o" =~ ^[[:space:]]*([\"\']?\{\{[^\}]*\}\}[\"\']?|[^,\}\#]+) ]]; then
+                if [[ "$tscan_o" =~ $value_re ]]; then
                     has_security_level=true
                     security_level_value="$(normalise_level "${tl_key}${BASH_REMATCH[0]}")"
                     security_level_line=$line_num
