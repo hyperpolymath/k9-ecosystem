@@ -127,9 +127,19 @@ comment_free_file() {
 # Replace double-quoted string contents with spaces before classifying a file.
 # Schema words in prose or metadata values are not reachable K9 syntax, while
 # structural expressions such as `pedigree.K9Pedigree` remain visible.
-mask_k9_quoted_text() {
-    local input="$1" output="" char
-    local in_double=false escaped=false i
+#
+# The masked line keeps every character in place (each masked character
+# becomes one space), so an offset found in it is valid in the original.
+# In the plain dialect a YAML single-quoted scalar is masked as well: it
+# starts with a ' at the start of a value (after `:`, `-`, `,`, `[`, `{`
+# or at the start of the line) and `''` inside it is an escaped quote. In
+# the Nickel dialect a ' is an enum tag ('Hunt) and stays visible.
+#
+# The result is left in REPLY rather than printed, so callers that mask
+# every line of a file do not pay for a subshell per line.
+mask_k9_quoted_into_reply() {
+    local input="$1" dialect="${2:-ncl}" output="" char prev=""
+    local in_double=false in_single=false escaped=false i
     for ((i = 0; i < ${#input}; i++)); do
         char="${input:i:1}"
         if [[ "$in_double" == "true" ]]; then
@@ -145,21 +155,53 @@ mask_k9_quoted_text() {
             else
                 output+=" "
             fi
+        elif [[ "$in_single" == "true" ]]; then
+            if [[ "$char" == "'" && "${input:i+1:1}" == "'" ]]; then
+                output+="  "
+                i=$((i + 1))
+            elif [[ "$char" == "'" ]]; then
+                output+="$char"
+                in_single=false
+            else
+                output+=" "
+            fi
         elif [[ "$char" == '"' ]]; then
             output+="$char"
             in_double=true
+        elif [[ "$dialect" == "plain" && "$char" == "'" ]] \
+             && [[ -z "$prev" || "$prev" == ":" || "$prev" == "-" || "$prev" == "," || "$prev" == "[" || "$prev" == "{" ]]; then
+            output+="$char"
+            in_single=true
         else
             output+="$char"
         fi
+        if [[ "$in_double" == "false" && "$in_single" == "false" && "$char" != [[:space:]] ]]; then
+            prev="$char"
+        fi
     done
-    printf '%s\n' "$output"
+    REPLY="$output"
+}
+
+mask_k9_quoted_text() {
+    mask_k9_quoted_into_reply "$@"
+    printf '%s\n' "$REPLY"
+}
+
+k9_dialect() {
+    if [[ "$1" == *.k9.ncl ]]; then
+        echo ncl
+    else
+        echo plain
+    fi
 }
 
 structural_syntax_file() {
-    local file="$1" line
+    local file="$1" line dialect
+    dialect="$(k9_dialect "$file")"
     while IFS= read -r line || [[ -n "$line" ]]; do
-        mask_k9_quoted_text "$(strip_k9_comment "$line")"
-    done < "$file"
+        mask_k9_quoted_into_reply "$line" "$dialect"
+        printf '%s\n' "$REPLY"
+    done < <(comment_free_file "$file")
 }
 
 # Check if a file is a K9 pedigree contract by searching for unambiguous
@@ -344,11 +386,27 @@ validate_k9() {
     local in_policy=false
     local policy_depth=0
 
+    # One quote-masked line per syntax line, built once (see
+    # structural_syntax_file) and indexed by line number below.
+    local -a masked_lines=()
+    mapfile -t masked_lines <<< "$structural_content"
+
     line_num=0
     while IFS= read -r line; do
         line_num=$((line_num + 1))
+        local masked="${masked_lines[line_num - 1]-}"
 
-        if [[ "$line" =~ (^|[[:space:]\{,])policy[[:space:]]*=[[:space:]]*\{ ]]; then
+        # A policy block opens here. Its depth is counted from the opener's
+        # `{` onwards, not from the whole line: an enclosing record opened
+        # earlier on the same line (`pedigree = { ..., policy = {`) must not
+        # keep the policy open after its own `}` and turn a later
+        # pedigree-level trust_level into a policy level.
+        local policy_open_at=-1
+        if [[ "$in_policy" == "false" ]] \
+           && [[ "$masked" =~ (^|[[:space:]\{,])policy[[:space:]]*=[[:space:]]*\{ ]]; then
+            local policy_opener="${BASH_REMATCH[0]}"
+            local policy_before="${masked%%"$policy_opener"*}"
+            policy_open_at=$(( ${#policy_before} + ${#policy_opener} - 1 ))
             in_policy=true
             policy_depth=0
         fi
@@ -357,8 +415,6 @@ validate_k9() {
         # application (`K9Pedigree { ... }`), or schema merge. Matched on the
         # quote-masked line, so `description = "a | schemas.K9Pedigree"` is
         # not taken for an application.
-        local masked
-        masked="$(mask_k9_quoted_text "$line")"
         if [[ "$masked" =~ ^[[:space:]]*(let[[:space:]]+)?[A-Za-z_]*pedigree[[:space:]]*= ]] \
            || [[ "$masked" =~ (K9Pedigree|pedigree_schema)[[:space:]]*\{ ]] \
            || [[ "$masked" =~ (K9Pedigree|pedigree_schema)[[:space:]]*\& ]] \
@@ -453,8 +509,10 @@ validate_k9() {
             # Count braces outside quoted strings only: `description = "}"`
             # must not end the policy block early and hide a later
             # trust_level.
-            local structural
-            structural="$(mask_k9_quoted_text "$line")"
+            local structural="$masked"
+            if (( policy_open_at >= 0 )); then
+                structural="${structural:policy_open_at}"
+            fi
             local without_open="${structural//\{/}"
             local without_close="${structural//\}/}"
             policy_depth=$((policy_depth + ${#structural} - ${#without_open} - ${#structural} + ${#without_close}))
