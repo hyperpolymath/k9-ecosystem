@@ -473,7 +473,7 @@ validate_k9() {
         local sq="'" value_re
         value_re="^[[:space:]]*([\"${sq}]?\{\{[^\}]*\}\}[\"${sq}]?|\"[^\"]*\"|[^,\}#]+)"
         if [[ "$dialect" == "plain" ]]; then
-            value_re="^[[:space:]]*([\"${sq}]?\{\{[^\}]*\}\}[\"${sq}]?|\"[^\"]*\"|${sq}[^${sq}]*${sq}|[^,\}#]+)"
+            value_re="^[[:space:]]*([\"${sq}]?\{\{[^\}]*\}\}[\"${sq}]?|\"[^\"]*\"|${sq}([^${sq}]|${sq}${sq})*${sq}|[^,\}#]+)"
         fi
         local scan_m="$masked" scan_o="$line" scan_done="" level_key key_prefix key_end
         while [[ "$scan_m" =~ (^|[[:space:]\{,])(leash|security_level)[[:space:]]*[=:] ]]; do

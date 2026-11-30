@@ -590,4 +590,19 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
 fi
 grep -qi 'invalid' "$CASE_DIR/out.log"
 
+run_case plain-doubled-single-quote
+cat > "$CASE_DIR/dq.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: dq
+  version: 1.0.0
+leash: 'Yard'', pending'
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "expected 'Yard'', pending' to be read whole and rejected" >&2
+    exit 1
+fi
+grep -qi 'invalid' "$CASE_DIR/out.log"
+
 echo 'K9 validator regression tests passed'
