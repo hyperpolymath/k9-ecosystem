@@ -6,7 +6,6 @@ bun = "1.4"
 
 # Package managers
 pnpm = "latest"
-cargo = "latest"
 go-task = "latest"
 
 # Formatting & Linting
@@ -24,6 +23,8 @@ gnu-tar = "latest"
 gnu-grep = "latest"
 
 # Testing
+just = "latest"
+"github:nickel-lang/nickel" = "latest"
 
 [env]
 # Common environment variables
@@ -40,7 +41,7 @@ run = "bun install --frozen-lockfile"
 run = "cargo build --release --manifest-path rs/Cargo.toml"
 
 [tasks.test]
-run = "just test"
+run = ["just test", "cargo test --locked --manifest-path rs/Cargo.toml"]
 
 [tasks.lint]
 run = "bun install --frozen-lockfile && bunx --no-install --bun prettier --check ."
