@@ -3,11 +3,11 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Skeleton: headings and one-line intents only.
 
-== Clone with submodules
-Clone the hub and initialise member submodules (or run `scripts/init-submodules.sh`).
+== Clone the repository
+The checkout includes the member directories.
 
 == Check membership integrity
-Run `scripts/check-membership.sh` to align manifest, `.gitmodules`, and gitlinks.
+Run `scripts/check-membership.sh` to verify the manifest paths are tracked.
 
 == Add a member or conformance case
 Follow the `add-member` / `add-conformance-case` steps in `.machine_readable/descriptiles/PLAYBOOK.a2ml`.

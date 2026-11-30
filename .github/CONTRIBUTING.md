@@ -18,7 +18,7 @@ We welcome contributions in many forms:
 
 - **Membership:** Propose member additions/removals via
   `.machine_readable/descriptiles/ECOSYSTEM.a2ml`, kept in lockstep with
-  `.gitmodules` and `scripts/check-membership.sh`.
+  the tracked member directories and `scripts/check-membership.sh`.
 
 - **Drift CI & tooling:** Improve `.github/workflows/anchor-drift.yml`
   or the helper `scripts/`.
@@ -32,13 +32,10 @@ We welcome contributions in many forms:
 1.  **Read the AI Manifest:** Start with `0-AI-MANIFEST.a2ml` to
     understand the repository structure.
 
-2.  **Initialise members:** Run `scripts/init-submodules.sh` to populate
-    `members/` (each member is pinned by commit).
+2.  **Check membership:** Run `scripts/check-membership.sh` to verify
+    the manifest matches the tracked member directories.
 
-3.  **Check membership:** Run `scripts/check-membership.sh` to verify
-    the manifest, `.gitmodules`, and submodule declarations agree.
-
-4.  **Validate conformance:** Run the K9 validator
+3.  **Validate conformance:** Run the K9 validator
     (`hyperpolymath/k9-validate-action`) over `conformance/valid`
     (expect 0 errors) and over `conformance/invalid` with strict mode
     (every case must error).

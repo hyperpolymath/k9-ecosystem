@@ -9,20 +9,11 @@ This repository is a coordination hub and satellite of
 ----
 git clone https://github.com/hyperpolymath/k9-ecosystem.git
 cd k9-ecosystem
-git submodule update --init --recursive
-----
-
-For local estate work, prefer:
-
-[source,sh]
-----
-scripts/init-submodules.sh
 scripts/check-membership.sh
 ----
 
-`+scripts/init-submodules.sh+` initializes from sibling local checkouts
-when they are present and skips members that are not available in the
-local scope. `+scripts/check-membership.sh+` reads
+Member directories are included in the checkout.
+`+scripts/check-membership.sh+` reads
 `+.machine_readable/descriptiles/ECOSYSTEM.a2ml+`.
 
 === Machine-Readable Layout
