@@ -269,10 +269,21 @@ record_security_level() {
     seen_level_lines+=("$2")
 }
 
-# Print the number of `{` minus the number of `}` in $1 (already quote-masked).
-brace_balance() {
-    local s="$1" o="${1//\{/}" c="${1//\}/}"
-    echo $(( (${#s} - ${#o}) - (${#s} - ${#c}) ))
+# True while a brace block is still open at the end of $1 (already
+# quote-masked), starting from depth $2. Once the depth falls to 0 the block
+# has closed, and a later `{` (another record) does not reopen it.
+brace_block_open() {
+    local s="$1" depth="$2" i ch
+    for (( i = 0; i < ${#s}; i++ )); do
+        ch="${s:i:1}"
+        if [[ "$ch" == "{" ]]; then
+            depth=$(( depth + 1 ))
+        elif [[ "$ch" == "}" ]]; then
+            depth=$(( depth - 1 ))
+            (( depth > 0 )) || return 1
+        fi
+    done
+    (( depth > 0 ))
 }
 
 normalise_level() {
@@ -285,7 +296,6 @@ normalise_level() {
     fi
     raw="${raw//\"/}"            # Remove double quotes
     raw="${raw//\'/}"            # Remove single quotes (Nickel tick)
-    raw="${raw//,/}"             # Remove trailing commas
     raw="${raw%%#*}"             # Remove inline comments
     # Trim ALL leading/trailing whitespace (a single-space `%% ` pattern
     # strips only one char and let `'Kennel  # comment` survive as
@@ -513,12 +523,12 @@ validate_k9() {
             local tl_in_policy=false tl_span=""
             if [[ "$policy_carried" == "true" ]]; then
                 tl_span="$tl_before"
-                if (( policy_depth_at_start + $(brace_balance "$tl_span") > 0 )); then
+                if brace_block_open "$tl_span" "$policy_depth_at_start"; then
                     tl_in_policy=true
                 fi
             elif (( policy_open_at >= 0 && ${#tl_before} > policy_open_at )); then
                 tl_span="${tl_before:policy_open_at}"
-                if (( $(brace_balance "$tl_span") > 0 )); then
+                if brace_block_open "$tl_span" 0; then
                     tl_in_policy=true
                 fi
             fi

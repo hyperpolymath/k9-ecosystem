@@ -562,4 +562,32 @@ INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 |
     exit 1
 }
 
+run_case record-after-closed-policy
+cat > "$CASE_DIR/after.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = 'Kennel, policy = {}, metadata = { trust_level = 'Hunt } },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a record opened after the policy closes is not inside the policy' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case comma-inside-quoted-level
+cat > "$CASE_DIR/comma2.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = "Yar,d" },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'expected "Yar,d" to be rejected, not read as Yard' >&2
+    exit 1
+fi
+grep -qi 'invalid' "$CASE_DIR/out.log"
+
 echo 'K9 validator regression tests passed'
