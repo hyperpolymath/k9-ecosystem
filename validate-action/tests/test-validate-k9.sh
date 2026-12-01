@@ -605,4 +605,80 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
 fi
 grep -qi 'invalid' "$CASE_DIR/out.log"
 
+run_case plain-apostrophe-inside-plain-scalar
+cat > "$CASE_DIR/apos.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: apos
+  version: 1.0.0
+settings: {note: build-'label, leash: Hunt}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "an apostrophe inside a plain scalar must not hide a later Hunt leash" >&2
+    exit 1
+fi
+grep -q "must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case plain-hash-inside-single-quotes
+cat > "$CASE_DIR/hash.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: hash
+  version: 1.0.0
+settings: {note: 'release #2', leash: Hunt}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "a # inside a single-quoted value must not end the line before a Hunt leash" >&2
+    exit 1
+fi
+grep -q "must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case separator-inside-quoted-level
+cat > "$CASE_DIR/sep.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: sep
+  version: 1.0.0
+leash: 'invalid, =Yard'
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "expected 'invalid, =Yard' to be rejected, not cut to Yard" >&2
+    exit 1
+fi
+grep -qi 'invalid' "$CASE_DIR/out.log"
+
+run_case policy-closed-before-record-opens
+cat > "$CASE_DIR/carry.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "carry", version = "1", leash = 'Yard, policy = {}, legacy = {
+    trust_level = 'Hunt,
+  } },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a policy closed on its own line must not carry into the next record' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case schema-name-boundary
+cat > "$CASE_DIR/draft.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+let schemas = import "../schemas.ncl" in
+{
+  magic_number = "K9!",
+  leash = 'Kennel,
+} | schemas.v1.K9PedigreeDraft
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'K9PedigreeDraft is not K9Pedigree' >&2
+    exit 1
+fi
+grep -q 'Missing pedigree' "$CASE_DIR/out.log"
+
 echo 'K9 validator regression tests passed'

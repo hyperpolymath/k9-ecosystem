@@ -91,11 +91,25 @@ path_ignored() {
 # double-quoted strings. SPDX detection deliberately continues to use the raw
 # file because its marker is itself a comment.
 strip_k9_comment() {
-    local input="$1" output="" char
-    local in_double=false escaped=false i
+    local input="$1" dialect="${2:-ncl}" output="" char
+    local in_double=false in_single=false escaped=false i
     for ((i = 0; i < ${#input}; i++)); do
         char="${input:i:1}"
-        if [[ "$escaped" == "true" ]]; then
+        if [[ "$in_single" == "true" ]]; then
+            # Plain dialect only: a YAML single-quoted scalar, where '' is
+            # an escaped quote and # is text.
+            output+="$char"
+            if [[ "$char" == "'" && "${input:i+1:1}" == "'" ]]; then
+                output+="'"
+                i=$((i + 1))
+            elif [[ "$char" == "'" ]]; then
+                in_single=false
+            fi
+        elif [[ "$dialect" == "plain" && "$in_double" == "false" && "$char" == "'" ]] \
+             && [[ $i -eq 0 || "${input:i-1:1}" == [[:space:]\[\{,] ]]; then
+            output+="$char"
+            in_single=true
+        elif [[ "$escaped" == "true" ]]; then
             output+="$char"
             escaped=false
         elif [[ "$in_double" == "true" && "$char" == "\\" ]]; then
@@ -118,9 +132,10 @@ strip_k9_comment() {
 }
 
 comment_free_file() {
-    local file="$1" line
+    local file="$1" line dialect=ncl
+    [[ "$file" == *.k9.ncl ]] || dialect=plain
     while IFS= read -r line || [[ -n "$line" ]]; do
-        strip_k9_comment "$line"
+        strip_k9_comment "$line" "$dialect"
     done < "$file"
 }
 
@@ -131,14 +146,14 @@ comment_free_file() {
 # The masked line keeps every character in place (each masked character
 # becomes one space), so an offset found in it is valid in the original.
 # In the plain dialect a YAML single-quoted scalar is masked as well: it
-# starts with a ' at the start of a value (after `:`, `-`, `,`, `[`, `{`
-# or at the start of the line) and `''` inside it is an escaped quote. In
+# starts with a ' at the start of a value (at the start of the line,
+# after whitespace, or after `[`, `{` or `,`) and `''` inside it is an escaped quote. In
 # the Nickel dialect a ' is an enum tag ('Hunt) and stays visible.
 #
 # The result is left in REPLY rather than printed, so callers that mask
 # every line of a file do not pay for a subshell per line.
 mask_k9_quoted_into_reply() {
-    local input="$1" dialect="${2:-ncl}" output="" char prev=""
+    local input="$1" dialect="${2:-ncl}" output="" char
     local in_double=false in_single=false escaped=false i
     for ((i = 0; i < ${#input}; i++)); do
         char="${input:i:1}"
@@ -169,14 +184,14 @@ mask_k9_quoted_into_reply() {
             output+="$char"
             in_double=true
         elif [[ "$dialect" == "plain" && "$char" == "'" ]] \
-             && [[ -z "$prev" || "$prev" == ":" || "$prev" == "-" || "$prev" == "," || "$prev" == "[" || "$prev" == "{" ]]; then
+             && [[ $i -eq 0 || "${input:i-1:1}" == [[:space:]\[\{,] ]]; then
+            # A YAML single-quoted scalar starts a value: at the start of
+            # the line, after whitespace, or after a flow indicator. An
+            # apostrophe inside a plain scalar (`build-'label`) is text.
             output+="$char"
             in_single=true
         else
             output+="$char"
-        fi
-        if [[ "$in_double" == "false" && "$in_single" == "false" && "$char" != [[:space:]] ]]; then
-            prev="$char"
         fi
     done
     REPLY="$output"
@@ -274,6 +289,7 @@ record_security_level() {
 # has closed, and a later `{` (another record) does not reopen it.
 brace_block_open() {
     local s="$1" depth="$2" i ch
+    BRACE_DEPTH=0
     for (( i = 0; i < ${#s}; i++ )); do
         ch="${s:i:1}"
         if [[ "$ch" == "{" ]]; then
@@ -283,17 +299,15 @@ brace_block_open() {
             (( depth > 0 )) || return 1
         fi
     done
+    BRACE_DEPTH=$depth
     (( depth > 0 ))
 }
 
 normalise_level() {
+    # $1 is the value alone, as captured after its key: a `=` or `:` inside
+    # it is part of the value, so `'invalid, =Yard'` stays invalid.
     local raw="$1"
     # Remove surrounding quotes, tick prefix ('Kennel -> Kennel), whitespace
-    if [[ "$raw" == *"="* ]]; then
-        raw="${raw#*=}"          # Remove everything before =
-    else
-        raw="${raw#*:}"          # Plain dialect: remove everything before :
-    fi
     raw="${raw//\"/}"            # Remove double quotes
     raw="${raw//\'/}"            # Remove single quotes (Nickel tick)
     raw="${raw%%#*}"             # Remove inline comments
@@ -353,7 +367,7 @@ validate_k9() {
             has_marker=true
         elif grep -Eq '^[[:space:]]*magic_number[[:space:]]*=[[:space:]]*"K9!"' <<< "$syntax_content"; then
             has_marker=true
-        elif grep -Eq '(K9Pedigree|pedigree_schema)([[:space:]]*&|[[:space:]]*\{)|[&|][[:space:]]*(.*\.)?(K9Pedigree|pedigree_schema)' <<< "$structural_content"; then
+        elif grep -Eq '(K9Pedigree|pedigree_schema)([[:space:]]*&|[[:space:]]*\{)|[&|][[:space:]]*(.*\.)?(K9Pedigree|pedigree_schema)([^A-Za-z0-9_]|$)' <<< "$structural_content"; then
             has_marker=true
         elif grep -Eq 'import[[:space:]]*"[^"]*(pedigree|\.k9)\.ncl"' <<< "$syntax_content"; then
             has_marker=true
@@ -435,7 +449,7 @@ validate_k9() {
         if [[ "$masked" =~ ^[[:space:]]*(let[[:space:]]+)?[A-Za-z_]*pedigree[[:space:]]*= ]] \
            || [[ "$masked" =~ (K9Pedigree|pedigree_schema)[[:space:]]*\{ ]] \
            || [[ "$masked" =~ (K9Pedigree|pedigree_schema)[[:space:]]*\& ]] \
-           || [[ "$masked" =~ [\&\|][[:space:]]*([A-Za-z_][A-Za-z0-9_]*\.)*(K9Pedigree|pedigree_schema) ]]; then
+           || [[ "$masked" =~ [\&\|][[:space:]]*([A-Za-z_][A-Za-z0-9_]*\.)*(K9Pedigree|pedigree_schema)([^A-Za-z0-9_]|$) ]]; then
             has_pedigree=true
         fi
 
@@ -491,7 +505,7 @@ validate_k9() {
             if [[ "$scan_o" =~ $value_re ]]; then
                 has_security_level=true
                 has_primary_security_level=true
-                security_level_value="$(normalise_level "${level_key}${BASH_REMATCH[0]}")"
+                security_level_value="$(normalise_level "${BASH_REMATCH[0]}")"
                 security_level_line=$line_num
                 record_security_level "$security_level_value" "$line_num"
             fi
@@ -537,7 +551,7 @@ validate_k9() {
                || [[ "$tl_before" =~ (^|[[:space:]\{,])policy[[:space:]]*=[[:space:]]*\{[^\}]*$ ]]; then
                 if [[ "$tscan_o" =~ $value_re ]]; then
                     has_security_level=true
-                    security_level_value="$(normalise_level "${tl_key}${BASH_REMATCH[0]}")"
+                    security_level_value="$(normalise_level "${BASH_REMATCH[0]}")"
                     security_level_line=$line_num
                     record_security_level "$security_level_value" "$line_num"
                 fi
@@ -557,10 +571,12 @@ validate_k9() {
             if (( policy_open_at >= 0 )); then
                 structural="${structural:policy_open_at}"
             fi
-            local without_open="${structural//\{/}"
-            local without_close="${structural//\}/}"
-            policy_depth=$((policy_depth + ${#structural} - ${#without_open} - ${#structural} + ${#without_close}))
-            if (( policy_depth <= 0 )); then
+            # The policy ends at its own closing brace: a record opened
+            # after it on the same line (`policy = {}, legacy = {`) does
+            # not carry the policy into the next line.
+            if brace_block_open "$structural" "$policy_depth"; then
+                policy_depth=$BRACE_DEPTH
+            else
                 in_policy=false
                 policy_depth=0
             fi
