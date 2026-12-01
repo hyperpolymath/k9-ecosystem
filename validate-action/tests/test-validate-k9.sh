@@ -820,4 +820,40 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
 fi
 grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
 
+run_case policy-opened-after-enclosing-records-close
+cat > "$CASE_DIR/negdepth.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "negdepth", version = "1", leash = 'Yard },
+  outer = { inner = { policy = {
+  } } }, policy = {
+    trust_level = 'Hunt,
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'a policy opened after its enclosing records close must be scanned' >&2
+    exit 1
+fi
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
+
+run_case record-after-enclosing-records-close
+cat > "$CASE_DIR/negrecord.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "negrecord", version = "1", leash = 'Yard },
+  outer = { inner = { policy = {
+  } } }, legacy = {
+    trust_level = 'Hunt,
+  },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'an ordinary record after a closed policy is not a policy' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
 echo 'K9 validator regression tests passed'

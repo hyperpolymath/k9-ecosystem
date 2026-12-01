@@ -364,14 +364,18 @@ record_security_level() {
 # the scope. Sets POLICY_OPEN (true/false) and POLICY_DEPTH, the depth
 # still open inside the policy at the end of the text.
 policy_scope() {
-    local s="$1" depth="$2" close=-1 i ch rest
-    (( depth > 0 )) && close=0
+    # `close` is the depth the open policy returns to when it ends. It can
+    # be negative (enclosing records may close earlier on the line), so
+    # whether a policy is open is kept in its own flag.
+    local s="$1" depth="$2" open=false close=0 i ch rest
+    (( depth > 0 )) && open=true
     for (( i = 0; i < ${#s}; i++ )); do
         ch="${s:i:1}"
-        if (( close < 0 )) && [[ "$ch" == "p" ]] \
+        if [[ "$open" == "false" && "$ch" == "p" ]] \
            && [[ $i -eq 0 || "${s:i-1:1}" == [[:space:]\{,] ]]; then
             rest="${s:i}"
             if [[ "$rest" =~ ^policy[[:space:]]*=[[:space:]]*\{ ]]; then
+                open=true
                 close=$depth
                 i=$(( i + ${#BASH_REMATCH[0]} - 2 ))
                 continue
@@ -381,12 +385,12 @@ policy_scope() {
             depth=$(( depth + 1 ))
         elif [[ "$ch" == "}" ]]; then
             depth=$(( depth - 1 ))
-            if (( close >= 0 && depth <= close )); then
-                close=-1
+            if [[ "$open" == "true" ]] && (( depth <= close )); then
+                open=false
             fi
         fi
     done
-    if (( close >= 0 )); then
+    if [[ "$open" == "true" ]]; then
         POLICY_OPEN=true
         POLICY_DEPTH=$(( depth - close ))
     else
