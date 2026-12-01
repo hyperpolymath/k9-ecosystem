@@ -88,13 +88,36 @@ path_ignored() {
 }
 
 # Remove K9/YAML/Nickel line comments while preserving hashes inside
-# double-quoted strings. SPDX detection deliberately continues to use the raw
-# file because its marker is itself a comment.
+# double-quoted strings and Nickel multiline strings (m%"..."%). A multiline
+# string can span lines, so STRIP_MULTI_PCT carries it from one call to the
+# next, as MASK_MULTI_PCT does for the masker. SPDX detection deliberately
+# continues to use the raw file because its marker is itself a comment.
 strip_k9_comment() {
     local input="$1" dialect="${2:-ncl}" output="" char
     local in_double=false in_single=false escaped=false i
+    local multi="${STRIP_MULTI_PCT:-0}" closer="\""
+    for (( i = 0; i < multi; i++ )); do closer+="%"; done
     for ((i = 0; i < ${#input}; i++)); do
         char="${input:i:1}"
+        if (( multi > 0 )); then
+            if [[ "${input:i:${#closer}}" == "$closer" ]]; then
+                output+="$closer"
+                i=$((i + ${#closer} - 1))
+                multi=0
+            else
+                output+="$char"
+            fi
+            continue
+        fi
+        if [[ "$dialect" == "ncl" && "$in_double" == "false" && "$char" == "m" ]] \
+           && [[ "${input:i+1}" =~ ^(%+)\" ]] \
+           && [[ $i -eq 0 || "${input:i-1:1}" != [A-Za-z0-9_] ]]; then
+            multi=${#BASH_REMATCH[1]}
+            closer="\"${BASH_REMATCH[1]}"
+            output+="m${BASH_REMATCH[0]}"
+            i=$((i + ${#BASH_REMATCH[0]}))
+            continue
+        fi
         if [[ "$in_single" == "true" ]]; then
             # Plain dialect only: a YAML single-quoted scalar, where '' is
             # an escaped quote and # is text.
@@ -128,12 +151,14 @@ strip_k9_comment() {
             output+="$char"
         fi
     done
+    STRIP_MULTI_PCT=$multi
     printf '%s\n' "$output"
 }
 
 comment_free_file() {
     local file="$1" line dialect=ncl
     [[ "$file" == *.k9.ncl ]] || dialect=plain
+    STRIP_MULTI_PCT=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         strip_k9_comment "$line" "$dialect"
     done < "$file"
@@ -155,8 +180,32 @@ comment_free_file() {
 mask_k9_quoted_into_reply() {
     local input="$1" dialect="${2:-ncl}" output="" char
     local in_double=false in_single=false escaped=false i
+    # A Nickel multiline string (m%"..."%, with any number of %) can span
+    # lines. MASK_MULTI_PCT carries it from one line to the next: it is the
+    # number of % in the opener while one is open, 0 otherwise.
+    local multi="${MASK_MULTI_PCT:-0}" closer="\""
+    for (( i = 0; i < multi; i++ )); do closer+="%"; done
     for ((i = 0; i < ${#input}; i++)); do
         char="${input:i:1}"
+        if (( multi > 0 )); then
+            if [[ "${input:i:${#closer}}" == "$closer" ]]; then
+                output+="$closer"
+                i=$((i + ${#closer} - 1))
+                multi=0
+            else
+                output+=" "
+            fi
+            continue
+        fi
+        if [[ "$dialect" == "ncl" && "$in_double" == "false" && "$char" == "m" ]] \
+           && [[ "${input:i+1}" =~ ^(%+)\" ]] \
+           && [[ $i -eq 0 || "${input:i-1:1}" != [A-Za-z0-9_] ]]; then
+            multi=${#BASH_REMATCH[1]}
+            closer="\"${BASH_REMATCH[1]}"
+            output+="m${BASH_REMATCH[0]}"
+            i=$((i + ${#BASH_REMATCH[0]}))
+            continue
+        fi
         if [[ "$in_double" == "true" ]]; then
             if [[ "$escaped" == "true" ]]; then
                 output+=" "
@@ -194,6 +243,7 @@ mask_k9_quoted_into_reply() {
             output+="$char"
         fi
     done
+    MASK_MULTI_PCT=$multi
     REPLY="$output"
 }
 
@@ -213,6 +263,7 @@ k9_dialect() {
 structural_syntax_file() {
     local file="$1" line dialect
     dialect="$(k9_dialect "$file")"
+    MASK_MULTI_PCT=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         mask_k9_quoted_into_reply "$line" "$dialect"
         printf '%s\n' "$REPLY"

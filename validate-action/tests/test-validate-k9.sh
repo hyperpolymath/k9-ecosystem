@@ -681,4 +681,41 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
 fi
 grep -q 'Missing pedigree' "$CASE_DIR/out.log"
 
+run_case ncl-multiline-string-before-leash
+cat > "$CASE_DIR/multi.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "multi", version = "1",
+    description = m%"
+      see #4 for the background
+    "%, leash = 'Hunt,
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'a level after a multiline string must still be read' >&2
+    exit 1
+fi
+grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case ncl-multiline-string-hides-its-text
+cat > "$CASE_DIR/inner.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "inner", version = "1",
+    description = m%%"
+      a "% here does not close it, leash = 'Hunt
+    "%%, leash = 'Kennel,
+  },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'text inside a multiline string is not a level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+grep -q 'Warnings:      0' "$CASE_DIR/out.log"
+
 echo 'K9 validator regression tests passed'
