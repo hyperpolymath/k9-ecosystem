@@ -7,6 +7,9 @@ ACTION_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 FIXTURE_DIR=$(mktemp -d)
 trap 'rm -rf "$FIXTURE_DIR"' EXIT
 
+# The validator's error for a Hunt-level file without a signature field.
+HUNT_SIGNATURE_ERROR="Hunt-level K9 file must include a 'signature'"
+
 # Write valid Nickel-dialect K9 test fixtures demonstrating various pedigree
 # patterns: imported schema, base contract with magic_number, and schema application.
 write_valid_nickel() {
@@ -697,7 +700,7 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
     echo 'a level after a multiline string must still be read' >&2
     exit 1
 fi
-grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
 
 run_case ncl-multiline-string-hides-its-text
 cat > "$CASE_DIR/inner.k9.ncl" <<'EOF'
@@ -732,7 +735,7 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
     echo 'the second policy on a line must be scanned as a policy' >&2
     exit 1
 fi
-grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
 
 run_case policy-nested-record-across-lines
 cat > "$CASE_DIR/nested-record.k9.ncl" <<'EOF'
@@ -751,7 +754,7 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
     echo 'closing a nested record must not end the policy' >&2
     exit 1
 fi
-grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
 
 run_case trust-level-after-both-policies-close
 cat > "$CASE_DIR/after-policies.k9.ncl" <<'EOF'
@@ -783,7 +786,7 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
     echo 'signature: inside quoted text is not a signature field' >&2
     exit 1
 fi
-grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
 
 run_case plain-apostrophe-after-space-mid-scalar
 cat > "$CASE_DIR/midscalar.k9" <<'EOF'
@@ -815,6 +818,6 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
     echo 'a policy opened after an earlier one closed on the same line must be scanned' >&2
     exit 1
 fi
-grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
 
 echo 'K9 validator regression tests passed'
