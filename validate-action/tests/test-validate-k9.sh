@@ -424,4 +424,185 @@ INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 |
     exit 1
 }
 
+run_case plain-single-quoted-prose
+cat > "$CASE_DIR/sq.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: sq
+  version: 1.0.0
+  description: 'this example says leash: hunt'
+leash: kennel
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a single-quoted plain scalar naming a leash is prose, not a level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case plain-single-quoted-level
+cat > "$CASE_DIR/sqlevel.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: sqlevel
+  version: 1.0.0
+leash: 'hunt'
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "expected a single-quoted plain leash: 'hunt' to need a signature" >&2
+    exit 1
+fi
+grep -q "must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case policy-scope-ends-at-its-brace
+cat > "$CASE_DIR/scope.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "scope", version = "1.0.0", policy = {
+      trust_level = 'Kennel,
+    },
+    trust_level = 'Hunt,
+    leash = 'Kennel,
+  },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a pedigree-level trust_level after the policy record closes is not a policy level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case policy-opened-after-record-on-line
+cat > "$CASE_DIR/open.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "open", version = "1.0.0", leash = 'Kennel, policy = {
+      trust_level = 'Hunt,
+    },
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'expected a Hunt policy trust_level inside a policy opened mid-line to need a signature' >&2
+    exit 1
+fi
+grep -q "must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case pedigree-trust-before-policy-opener
+cat > "$CASE_DIR/before.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = 'Kennel, trust_level = 'Hunt }, policy = { trust_level = 'Kennel },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a pedigree trust_level before a same-line policy opener is not a policy level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case other-policy-dotted
+cat > "$CASE_DIR/other.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = 'Kennel, other_policy.trust_level = 'Hunt },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'other_policy.trust_level is not policy.trust_level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case quoted-level-with-comma
+cat > "$CASE_DIR/comma.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = "Yard, pending" },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'expected "Yard, pending" to be read whole and rejected' >&2
+    exit 1
+fi
+grep -qi 'invalid' "$CASE_DIR/out.log"
+
+run_case let-binding-after-let
+cat > "$CASE_DIR/lets.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+let other = 0 in let leash = import "../leash.ncl" in {
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = 'Yard },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a let-bound leash import after an earlier let is not a level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case dotted-schema-application
+cat > "$CASE_DIR/dotted.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+let schemas = import "../schemas.ncl" in
+{
+  magic_number = "K9!",
+  name = "x", version = "1", leash = 'Kennel,
+} | schemas.v1.K9Pedigree
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a doubly qualified K9Pedigree application is a pedigree' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case record-after-closed-policy
+cat > "$CASE_DIR/after.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = 'Kennel, policy = {}, metadata = { trust_level = 'Hunt } },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a record opened after the policy closes is not inside the policy' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case comma-inside-quoted-level
+cat > "$CASE_DIR/comma2.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "x", version = "1", leash = "Yar,d" },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'expected "Yar,d" to be rejected, not read as Yard' >&2
+    exit 1
+fi
+grep -qi 'invalid' "$CASE_DIR/out.log"
+
+run_case plain-doubled-single-quote
+cat > "$CASE_DIR/dq.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: dq
+  version: 1.0.0
+leash: 'Yard'', pending'
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "expected 'Yard'', pending' to be read whole and rejected" >&2
+    exit 1
+fi
+grep -qi 'invalid' "$CASE_DIR/out.log"
+
 echo 'K9 validator regression tests passed'
