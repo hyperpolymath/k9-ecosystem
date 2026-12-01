@@ -87,6 +87,29 @@ path_ignored() {
     return 1
 }
 
+# True when the ' at offset $2 of $1 opens a YAML single-quoted scalar.
+# Such a scalar can only start where a value starts: at the start of the
+# line (after indentation), after `:`, after a `-` or `?` indicator, or
+# after a flow indicator `[`, `{` or `,`. An apostrophe inside a plain
+# scalar (`build-'label`, `build 'label`) is text.
+plain_quote_opens() {
+    local input="$1" i="$2" prev before last
+    (( i == 0 )) && return 0
+    prev="${input:i-1:1}"
+    [[ "$prev" == [\[\{,] ]] && return 0
+    [[ "$prev" == [[:space:]] ]] || return 1
+    before="${input:0:i}"
+    before="${before%"${before##*[![:space:]]}"}"
+    [[ -z "$before" ]] && return 0
+    last="${before: -1}"
+    [[ "$last" == [:\[\{,] ]] && return 0
+    if [[ "$last" == [-?] ]]; then
+        (( ${#before} == 1 )) && return 0
+        [[ "${before: -2:1}" == [[:space:]\[\{,] ]] && return 0
+    fi
+    return 1
+}
+
 # Remove K9/YAML/Nickel line comments while preserving hashes inside
 # double-quoted strings and Nickel multiline strings (m%"..."%). A multiline
 # string can span lines, so STRIP_MULTI_PCT carries it from one call to the
@@ -129,7 +152,7 @@ strip_k9_comment() {
                 in_single=false
             fi
         elif [[ "$dialect" == "plain" && "$in_double" == "false" && "$char" == "'" ]] \
-             && [[ $i -eq 0 || "${input:i-1:1}" == [[:space:]\[\{,] ]]; then
+             && plain_quote_opens "$input" "$i"; then
             output+="$char"
             in_single=true
         elif [[ "$escaped" == "true" ]]; then
@@ -171,9 +194,8 @@ comment_free_file() {
 # The masked line keeps every character in place (each masked character
 # becomes one space), so an offset found in it is valid in the original.
 # In the plain dialect a YAML single-quoted scalar is masked as well: it
-# starts with a ' at the start of a value (at the start of the line,
-# after whitespace, or after `[`, `{` or `,`) and `''` inside it is an escaped quote. In
-# the Nickel dialect a ' is an enum tag ('Hunt) and stays visible.
+# starts with a ' at the start of a value (see plain_quote_opens), and
+# `''` inside it is an escaped quote. In the Nickel dialect a ' is an enum tag ('Hunt) and stays visible.
 #
 # The result is left in REPLY rather than printed, so callers that mask
 # every line of a file do not pay for a subshell per line.
@@ -233,10 +255,9 @@ mask_k9_quoted_into_reply() {
             output+="$char"
             in_double=true
         elif [[ "$dialect" == "plain" && "$char" == "'" ]] \
-             && [[ $i -eq 0 || "${input:i-1:1}" == [[:space:]\[\{,] ]]; then
-            # A YAML single-quoted scalar starts a value: at the start of
-            # the line, after whitespace, or after a flow indicator. An
-            # apostrophe inside a plain scalar (`build-'label`) is text.
+             && plain_quote_opens "$input" "$i"; then
+            # A YAML single-quoted scalar starts a value (see
+            # plain_quote_opens); an apostrophe inside a plain scalar is text.
             output+="$char"
             in_single=true
         else
@@ -605,7 +626,9 @@ validate_k9() {
         done
 
         # Signature fields
-        if [[ "$line" =~ (^|[[:space:]\{,])(signature|signature_required)[[:space:]]*[=:] ]]; then
+        # Read from the quote-masked line, so `note: 'see signature: x'` is
+        # text and not a signature field.
+        if [[ "$masked" =~ (^|[[:space:]\{,])(signature|signature_required)[[:space:]]*[=:] ]]; then
             has_signature_field=true
         fi
 

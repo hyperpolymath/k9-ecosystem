@@ -769,4 +769,52 @@ INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 |
     exit 1
 }
 
+run_case signature-word-inside-quoted-text
+cat > "$CASE_DIR/sigtext.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: sigtext
+  version: 1.0.0
+  leash: Hunt
+  note: 'release # signature: example'
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'signature: inside quoted text is not a signature field' >&2
+    exit 1
+fi
+grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case plain-apostrophe-after-space-mid-scalar
+cat > "$CASE_DIR/midscalar.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: midscalar
+  version: 1.0.0
+  leash: Yard
+settings: {note: build 'label # ignored', leash: Hunt}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo "an apostrophe inside a plain scalar must not keep a comment's text" >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case policy-reopened-after-merge
+cat > "$CASE_DIR/reopened.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "reopened", version = "1", leash = 'Yard, policy = {} } & { policy = {
+    trust_level = 'Hunt,
+  } },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'a policy opened after an earlier one closed on the same line must be scanned' >&2
+    exit 1
+fi
+grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+
 echo 'K9 validator regression tests passed'
