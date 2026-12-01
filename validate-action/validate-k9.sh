@@ -335,23 +335,43 @@ record_security_level() {
     seen_level_lines+=("$2")
 }
 
-# True while a brace block is still open at the end of $1 (already
-# quote-masked), starting from depth $2. Once the depth falls to 0 the block
-# has closed, and a later `{` (another record) does not reopen it.
-brace_block_open() {
-    local s="$1" depth="$2" i ch
-    BRACE_DEPTH=0
+# Walk a quote-masked text and report whether its end lies inside a policy
+# block. $2 is the depth still open in a policy carried in from earlier
+# lines (0 when none). Every `policy = {` opener counts, not only the first
+# on a line, and a policy ends at its own closing brace, so neither a
+# sibling record opened after it nor a nested record inside it decides
+# the scope. Sets POLICY_OPEN (true/false) and POLICY_DEPTH, the depth
+# still open inside the policy at the end of the text.
+policy_scope() {
+    local s="$1" depth="$2" close=-1 i ch rest
+    (( depth > 0 )) && close=0
     for (( i = 0; i < ${#s}; i++ )); do
         ch="${s:i:1}"
+        if (( close < 0 )) && [[ "$ch" == "p" ]] \
+           && [[ $i -eq 0 || "${s:i-1:1}" == [[:space:]\{,] ]]; then
+            rest="${s:i}"
+            if [[ "$rest" =~ ^policy[[:space:]]*=[[:space:]]*\{ ]]; then
+                close=$depth
+                i=$(( i + ${#BASH_REMATCH[0]} - 2 ))
+                continue
+            fi
+        fi
         if [[ "$ch" == "{" ]]; then
             depth=$(( depth + 1 ))
         elif [[ "$ch" == "}" ]]; then
             depth=$(( depth - 1 ))
-            (( depth > 0 )) || return 1
+            if (( close >= 0 && depth <= close )); then
+                close=-1
+            fi
         fi
     done
-    BRACE_DEPTH=$depth
-    (( depth > 0 ))
+    if (( close >= 0 )); then
+        POLICY_OPEN=true
+        POLICY_DEPTH=$(( depth - close ))
+    else
+        POLICY_OPEN=false
+        POLICY_DEPTH=0
+    fi
 }
 
 normalise_level() {
@@ -464,7 +484,6 @@ validate_k9() {
     local has_signature_field=false
     local -a seen_levels=()
     local -a seen_level_lines=()
-    local in_policy=false
     local policy_depth=0
 
     # One quote-masked line per syntax line, built once (see
@@ -477,21 +496,9 @@ validate_k9() {
         line_num=$((line_num + 1))
         local masked="${masked_lines[line_num - 1]-}"
 
-        # A policy block opens here. Its depth is counted from the opener's
-        # `{` onwards, not from the whole line: an enclosing record opened
-        # earlier on the same line (`pedigree = { ..., policy = {`) must not
-        # keep the policy open after its own `}` and turn a later
-        # pedigree-level trust_level into a policy level.
-        local policy_carried="$in_policy" policy_depth_at_start=$policy_depth
-        local policy_open_at=-1
-        if [[ "$in_policy" == "false" ]] \
-           && [[ "$masked" =~ (^|[[:space:]\{,])policy[[:space:]]*=[[:space:]]*\{ ]]; then
-            local policy_opener="${BASH_REMATCH[0]}"
-            local policy_before="${masked%%"$policy_opener"*}"
-            policy_open_at=$(( ${#policy_before} + ${#policy_opener} - 1 ))
-            in_policy=true
-            policy_depth=0
-        fi
+        # Policy scope at the start of this line: the depth still open in a
+        # policy carried in from an earlier line, 0 when none.
+        local policy_depth_at_start=$policy_depth
 
         # Pedigree construct, Nickel forms: direct, let-bound, schema
         # application (`K9Pedigree { ... }`), or schema merge. Matched on the
@@ -585,21 +592,9 @@ validate_k9() {
             # whole line: a pedigree-level trust_level written before a
             # same-line `policy = {` opener, or after the policy's closing
             # brace, is descriptive metadata.
-            local tl_in_policy=false tl_span=""
-            if [[ "$policy_carried" == "true" ]]; then
-                tl_span="$tl_before"
-                if brace_block_open "$tl_span" "$policy_depth_at_start"; then
-                    tl_in_policy=true
-                fi
-            elif (( policy_open_at >= 0 && ${#tl_before} > policy_open_at )); then
-                tl_span="${tl_before:policy_open_at}"
-                if brace_block_open "$tl_span" 0; then
-                    tl_in_policy=true
-                fi
-            fi
-            if [[ "$tl_in_policy" == "true" ]] \
-               || [[ "$tl_before" =~ (^|[^A-Za-z0-9_])policy[[:space:]]*\.[[:space:]]*$ ]] \
-               || [[ "$tl_before" =~ (^|[[:space:]\{,])policy[[:space:]]*=[[:space:]]*\{[^\}]*$ ]]; then
+            policy_scope "$tl_before" "$policy_depth_at_start"
+            if [[ "$POLICY_OPEN" == "true" ]] \
+               || [[ "$tl_before" =~ (^|[^A-Za-z0-9_])policy[[:space:]]*\.[[:space:]]*$ ]]; then
                 if [[ "$tscan_o" =~ $value_re ]]; then
                     has_security_level=true
                     security_level_value="$(normalise_level "${BASH_REMATCH[0]}")"
@@ -614,24 +609,10 @@ validate_k9() {
             has_signature_field=true
         fi
 
-        if [[ "$in_policy" == "true" ]]; then
-            # Count braces outside quoted strings only: `description = "}"`
-            # must not end the policy block early and hide a later
-            # trust_level.
-            local structural="$masked"
-            if (( policy_open_at >= 0 )); then
-                structural="${structural:policy_open_at}"
-            fi
-            # The policy ends at its own closing brace: a record opened
-            # after it on the same line (`policy = {}, legacy = {`) does
-            # not carry the policy into the next line.
-            if brace_block_open "$structural" "$policy_depth"; then
-                policy_depth=$BRACE_DEPTH
-            else
-                in_policy=false
-                policy_depth=0
-            fi
-        fi
+        # Count braces outside quoted strings only: `description = "}"`
+        # must not end a policy block early and hide a later trust_level.
+        policy_scope "$masked" "$policy_depth_at_start"
+        policy_depth=$POLICY_DEPTH
     done <<< "$syntax_content"
 
     if [[ "$has_pedigree" == "false" ]]; then

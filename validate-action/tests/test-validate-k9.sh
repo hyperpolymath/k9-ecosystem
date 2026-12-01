@@ -718,4 +718,55 @@ INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 |
 }
 grep -q 'Warnings:      0' "$CASE_DIR/out.log"
 
+run_case second-policy-on-one-line
+cat > "$CASE_DIR/second-policy.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "two", version = "1", leash = 'Kennel,
+    policies = { first = { policy = { trust_level = 'Kennel } }, second = { policy = { nested = { x = 1 }, trust_level = 'Hunt } } },
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'the second policy on a line must be scanned as a policy' >&2
+    exit 1
+fi
+grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case policy-nested-record-across-lines
+cat > "$CASE_DIR/nested-record.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "nested", version = "1", leash = 'Kennel,
+    policy = { limits = {
+      x = 1 },
+      trust_level = 'Hunt,
+    },
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'closing a nested record must not end the policy' >&2
+    exit 1
+fi
+grep -q "Hunt-level K9 file must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case trust-level-after-both-policies-close
+cat > "$CASE_DIR/after-policies.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "after", version = "1", leash = 'Kennel,
+    policies = { a = { policy = { trust_level = 'Kennel } }, b = { policy = { trust_level = 'Kennel } } }, legacy = { trust_level = 'Hunt },
+  },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a trust_level outside every policy is descriptive' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
 echo 'K9 validator regression tests passed'
