@@ -7,6 +7,9 @@ ACTION_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 FIXTURE_DIR=$(mktemp -d)
 trap 'rm -rf "$FIXTURE_DIR"' EXIT
 
+# The validator's error for a Hunt-level file without a signature field.
+HUNT_SIGNATURE_ERROR="Hunt-level K9 file must include a 'signature'"
+
 # Write valid Nickel-dialect K9 test fixtures demonstrating various pedigree
 # patterns: imported schema, base contract with magic_number, and schema application.
 write_valid_nickel() {
@@ -604,5 +607,253 @@ if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&
     exit 1
 fi
 grep -qi 'invalid' "$CASE_DIR/out.log"
+
+run_case plain-apostrophe-inside-plain-scalar
+cat > "$CASE_DIR/apos.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: apos
+  version: 1.0.0
+settings: {note: build-'label, leash: Hunt}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "an apostrophe inside a plain scalar must not hide a later Hunt leash" >&2
+    exit 1
+fi
+grep -q "must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case plain-hash-inside-single-quotes
+cat > "$CASE_DIR/hash.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: hash
+  version: 1.0.0
+settings: {note: 'release #2', leash: Hunt}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "a # inside a single-quoted value must not end the line before a Hunt leash" >&2
+    exit 1
+fi
+grep -q "must include a 'signature'" "$CASE_DIR/out.log"
+
+run_case separator-inside-quoted-level
+cat > "$CASE_DIR/sep.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: sep
+  version: 1.0.0
+leash: 'invalid, =Yard'
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo "expected 'invalid, =Yard' to be rejected, not cut to Yard" >&2
+    exit 1
+fi
+grep -qi 'invalid' "$CASE_DIR/out.log"
+
+run_case policy-closed-before-record-opens
+cat > "$CASE_DIR/carry.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "carry", version = "1", leash = 'Yard, policy = {}, legacy = {
+    trust_level = 'Hunt,
+  } },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a policy closed on its own line must not carry into the next record' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case schema-name-boundary
+cat > "$CASE_DIR/draft.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+let schemas = import "../schemas.ncl" in
+{
+  magic_number = "K9!",
+  leash = 'Kennel,
+} | schemas.v1.K9PedigreeDraft
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'K9PedigreeDraft is not K9Pedigree' >&2
+    exit 1
+fi
+grep -q 'Missing pedigree' "$CASE_DIR/out.log"
+
+run_case ncl-multiline-string-before-leash
+cat > "$CASE_DIR/multi.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "multi", version = "1",
+    description = m%"
+      see #4 for the background
+    "%, leash = 'Hunt,
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'a level after a multiline string must still be read' >&2
+    exit 1
+fi
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
+
+run_case ncl-multiline-string-hides-its-text
+cat > "$CASE_DIR/inner.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "inner", version = "1",
+    description = m%%"
+      a "% here does not close it, leash = 'Hunt
+    "%%, leash = 'Kennel,
+  },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'text inside a multiline string is not a level' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+grep -q 'Warnings:      0' "$CASE_DIR/out.log"
+
+run_case second-policy-on-one-line
+cat > "$CASE_DIR/second-policy.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "two", version = "1", leash = 'Kennel,
+    policies = { first = { policy = { trust_level = 'Kennel } }, second = { policy = { nested = { x = 1 }, trust_level = 'Hunt } } },
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'the second policy on a line must be scanned as a policy' >&2
+    exit 1
+fi
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
+
+run_case policy-nested-record-across-lines
+cat > "$CASE_DIR/nested-record.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "nested", version = "1", leash = 'Kennel,
+    policy = { limits = {
+      x = 1 },
+      trust_level = 'Hunt,
+    },
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'closing a nested record must not end the policy' >&2
+    exit 1
+fi
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
+
+run_case trust-level-after-both-policies-close
+cat > "$CASE_DIR/after-policies.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "after", version = "1", leash = 'Kennel,
+    policies = { a = { policy = { trust_level = 'Kennel } }, b = { policy = { trust_level = 'Kennel } } }, legacy = { trust_level = 'Hunt },
+  },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'a trust_level outside every policy is descriptive' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case signature-word-inside-quoted-text
+cat > "$CASE_DIR/sigtext.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: sigtext
+  version: 1.0.0
+  leash: Hunt
+  note: 'release # signature: example'
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'signature: inside quoted text is not a signature field' >&2
+    exit 1
+fi
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
+
+run_case plain-apostrophe-after-space-mid-scalar
+cat > "$CASE_DIR/midscalar.k9" <<'EOF'
+K9!
+# SPDX-License-Identifier: MPL-2.0
+metadata:
+  name: midscalar
+  version: 1.0.0
+  leash: Yard
+settings: {note: build 'label # ignored', leash: Hunt}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo "an apostrophe inside a plain scalar must not keep a comment's text" >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
+
+run_case policy-reopened-after-merge
+cat > "$CASE_DIR/reopened.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "reopened", version = "1", leash = 'Yard, policy = {} } & { policy = {
+    trust_level = 'Hunt,
+  } },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'a policy opened after an earlier one closed on the same line must be scanned' >&2
+    exit 1
+fi
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
+
+run_case policy-opened-after-enclosing-records-close
+cat > "$CASE_DIR/negdepth.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "negdepth", version = "1", leash = 'Yard },
+  outer = { inner = { policy = {
+  } } }, policy = {
+    trust_level = 'Hunt,
+  },
+}
+EOF
+if INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1; then
+    echo 'a policy opened after its enclosing records close must be scanned' >&2
+    exit 1
+fi
+grep -qF "$HUNT_SIGNATURE_ERROR" "$CASE_DIR/out.log"
+
+run_case record-after-enclosing-records-close
+cat > "$CASE_DIR/negrecord.k9.ncl" <<'EOF'
+# SPDX-License-Identifier: MPL-2.0
+{
+  magic_number = "K9!",
+  pedigree = { name = "negrecord", version = "1", leash = 'Yard },
+  outer = { inner = { policy = {
+  } } }, legacy = {
+    trust_level = 'Hunt,
+  },
+}
+EOF
+INPUT_PATH="$CASE_DIR" "$ACTION_DIR/validate-k9.sh" > "$CASE_DIR/out.log" 2>&1 || {
+    echo 'an ordinary record after a closed policy is not a policy' >&2
+    cat "$CASE_DIR/out.log" >&2
+    exit 1
+}
 
 echo 'K9 validator regression tests passed'
