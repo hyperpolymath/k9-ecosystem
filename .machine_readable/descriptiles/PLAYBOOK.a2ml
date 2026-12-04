@@ -6,8 +6,7 @@
     (updated "2026-06-27"))
   (how-to
     (add-member
-      (step "Create or identify the member repo under hyperpolymath/")
-      (step "git submodule add -b main https://github.com/hyperpolymath/<name>.git members/<group>/<name>")
+      (step "Add the member's files under a tracked directory in this repository")
       (step "Add a (member ...) entry to .machine_readable/descriptiles/ECOSYSTEM.a2ml and a check_member line to scripts/check-membership.sh")
       (step "Run scripts/check-membership.sh until it passes"))
     (add-conformance-case
