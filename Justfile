@@ -94,23 +94,23 @@ setup-mime: install-mime install-magic
 # Install K9 user tooling and schemas (Makefile parity)
 install:
     @prefix="${PREFIX:-$HOME/.local}"; \
-    bindir="$$prefix/bin"; \
-    sharedir="$$prefix/share/k9"; \
-    mimedir="$$prefix/share/mime/packages"; \
-    echo "K9: Installing to $$prefix..."; \
-    mkdir -p "$$bindir" "$$sharedir" "$$sharedir/examples" "$$sharedir/assets" "$$mimedir"; \
-    install -m 755 must "$$bindir/k9-must"; \
-    install -m 755 sign.sh "$$bindir/k9-sign"; \
-    install -m 644 Justfile "$$sharedir/Justfile"; \
-    install -m 644 pedigree.ncl register.ncl leash.ncl "$$sharedir/"; \
-    install -m 644 examples/*.k9 "$$sharedir/examples/" 2>/dev/null || true; \
-    install -m 644 examples/*.k9.ncl "$$sharedir/examples/" 2>/dev/null || true; \
-    install -m 644 assets/*.svg "$$sharedir/assets/" 2>/dev/null || true; \
-    install -m 644 mime/k9.xml "$$mimedir/"; \
-    update-mime-database "$$prefix/share/mime" 2>/dev/null || true; \
-    install -m 644 README.adoc SPEC.adoc GUIDE.adoc LICENSE "$$sharedir/" 2>/dev/null || true; \
-    printf '#!/bin/sh\nexec just --justfile %s/share/k9/Justfile "$$@"\n' "$$prefix" > "$$bindir/k9"; \
-    chmod 755 "$$bindir/k9"; \
+    bindir="$prefix/bin"; \
+    sharedir="$prefix/share/k9"; \
+    mimedir="$prefix/share/mime/packages"; \
+    echo "K9: Installing to $prefix..."; \
+    mkdir -p "$bindir" "$sharedir" "$sharedir/examples" "$sharedir/assets" "$mimedir"; \
+    install -m 755 must "$bindir/k9-must"; \
+    install -m 755 sign.sh "$bindir/k9-sign"; \
+    install -m 644 Justfile "$sharedir/Justfile"; \
+    install -m 644 pedigree.ncl register.ncl leash.ncl "$sharedir/"; \
+    install -m 644 examples/*.k9 "$sharedir/examples/" 2>/dev/null || true; \
+    install -m 644 examples/*.k9.ncl "$sharedir/examples/" 2>/dev/null || true; \
+    install -m 644 assets/*.svg "$sharedir/assets/" 2>/dev/null || true; \
+    install -m 644 mime/k9.xml "$mimedir/"; \
+    update-mime-database "$prefix/share/mime" 2>/dev/null || true; \
+    install -m 644 README.adoc SPEC.adoc GUIDE.adoc LICENSE "$sharedir/" 2>/dev/null || true; \
+    printf '#!/bin/sh\nexec just --justfile %s/share/k9/Justfile "$@"\n' "$prefix" > "$bindir/k9"; \
+    chmod 755 "$bindir/k9"; \
     echo "K9: Installation complete."
 
 install-system:
