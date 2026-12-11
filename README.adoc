@@ -20,7 +20,7 @@ link:.machine_readable/anchors/ANCHOR.a2ml[ANCHOR.a2ml] by tag.
 * link:conformance/manifest.a2ml[conformance/manifest.a2ml] indexes the local
   positive and negative K9 fixtures.
 * link:scripts/check-membership.sh[scripts/check-membership.sh] checks that
-  manifest entries, submodule declarations, and gitlinks stay aligned.
+  manifest entries point to tracked member directories and that no stale gitlinks remain.
 * `.github/workflows/anchor-drift.yml` runs anchor drift checks in CI.
 
 == Not Owned Here
@@ -47,8 +47,9 @@ point that indexes this surface.
 
 == Membership Layout
 
-Member repositories are pinned as submodules under `members/<group>/<name>` on
-their `main` branches. The groups are:
+Members live in this repository at the paths listed in
+link:.machine_readable/descriptiles/ECOSYSTEM.a2ml[ECOSYSTEM.a2ml].
+The groups are:
 
 * `implementations`
 * `tooling`

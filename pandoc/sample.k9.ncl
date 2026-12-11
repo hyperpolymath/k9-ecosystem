@@ -13,26 +13,26 @@ pedigree.K9Pedigree & {
     description = "A minimal K9 component that says hello",
   },
 
-  target = {
-    os = 'Linux,
-    is_edge = false,
-    requires_podman = false,
-  },
-
-  security = {
+  policy = {
     trust_level = 'Yard,
-    allow_network = false,
-    allow_filesystem_write = false,
-    allow_subprocess = false,
+    capabilities = [],
+    target = {
+      os = 'Linux,
+      is_edge = false,
+      requires_podman = false,
+    },
   },
 
-  validation = {
+  validation_contract = {
     checksum = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     pedigree_version = "1.0.0",
-    hunt_authorized = false,
   },
 
-  recipes = {
+  recovery_recipe = {},
+  signature = {},
+  docs_rationale = {},
+
+  deploy_recipe = {
     install = "echo 'Hello from K9!'",
     validate = "nickel typecheck examples/hello.k9.ncl",
     deploy = "echo 'K9 deployed successfully'",
