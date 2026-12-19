@@ -1,0 +1,33 @@
+;; SPDX-License-Identifier: MPL-2.0
+;; SPDX-FileCopyrightText: 2026 Jonathan D.A. Jewell (hyperpolymath) <j.d.a.jewell@open.ac.uk>
+;;
+;; The repo deed of k9-ecosystem (one deed per repo, D312).
+;;
+;; Identity, placement and lineage are copied from this repo's record in
+;; hyperpolymath/chora-registry (verisim/seed/chora-registry_praxis.deed):
+;; :repo-uuid as minted in gv-clade-index, clade-12 category dx primary,
+;; lineage standalone. :beholding-chora is the hyperpolymath estate chora.
+;;
+;; This deed carries only identity, placement and lineage. It declares no
+;; (rsr-profile) and no (agentic), (neurosym) or (playbook): none was
+;; translated from anything, and none is asserted here without evidence.
+;; The .a2ml surfaces in this repository are NOT silently translated here:
+;; A2ML is deprecated estate-wide and replaced by .deed family-by-family,
+;; with reference updates, not by extension rename alone.
+;;
+;; Added 2026-12-19 as the bounded dogfood consumer pilot: this repository
+;; runs the estate dogfood-guard (pinned copy in scripts/dogfood-guard.sh)
+;; in its enforced smoke lane, so the guard is exercised by a consumer
+;; outside proven-cicd-and-workflows itself.
+(repo-deed
+  :schema-version "1.0.0"
+  :canonical-name "k9-ecosystem"
+  :repo-uuid #uuid"062e4b44-f9b0-87e4-9d64-7dac971cb87f"
+  :beholding-chora #uuid"0889b37b-defb-831f-973c-e119500db00e"
+  (identity :owner "hyperpolymath" :primary-forge github :prefixed-name "k9-ecosystem")
+  (clade
+    (placement :scheme clade-12 :category dx :primary #t))
+  (lineage
+    :type standalone
+    :previous-names ()
+    :parent ""))
